@@ -35,6 +35,7 @@
 		B3DF1452440C71DC46015B0B /* libVietEngine.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 3EDC763A5B1168D26B5D63A5 /* libVietEngine.a */; };
 		B7731BE6BCB9AEDAED4111D5 /* EngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E0AD2333CEFBE4AC1B693A6 /* EngineTests.swift */; };
 		BE028D2E9E5FAA46C77A67B7 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A683909FBBF4463C94CF640 /* main.swift */; };
+		BF0744627A50810FD767D3E8 /* TerminalDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7D77A90E796F7A43A3AC55A /* TerminalDetector.swift */; };
 		BF2DFCEBF0D24AB175DBC91B /* InputSources.swift in Sources */ = {isa = PBXBuildFile; fileRef = 661C0580E5E6B5E582BAD3D4 /* InputSources.swift */; };
 		CCE6AED1AD68BA08CFE2E4D6 /* Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E3C504A1435BA73CE275369 /* Settings.swift */; };
 		CDBD08879CFA21A2E6D6C462 /* DebugLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05AC7C50B20F8ED398081259 /* DebugLog.swift */; };
@@ -108,6 +109,7 @@
 		B2D83E35B63F7EE1F11CC695 /* icon-vi.tiff */ = {isa = PBXFileReference; lastKnownFileType = image.tiff; path = "icon-vi.tiff"; sourceTree = "<group>"; };
 		BAD40F1C897E90A79DF03B71 /* Tables.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tables.swift; sourceTree = "<group>"; };
 		C5FD2BD5169653BA694708AC /* StatusController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusController.swift; sourceTree = "<group>"; };
+		C7D77A90E796F7A43A3AC55A /* TerminalDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalDetector.swift; sourceTree = "<group>"; };
 		C942C41A08257D1C27DEDCBF /* Engine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Engine.swift; sourceTree = "<group>"; };
 		D20BB3D8C69F6C5A30753353 /* InputMethodKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = InputMethodKit.framework; path = System/Library/Frameworks/InputMethodKit.framework; sourceTree = SDKROOT; };
 		F326911EE6FE5701740BC28C /* Modes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Modes.swift; sourceTree = "<group>"; };
@@ -189,6 +191,7 @@
 				4442A713AEF84EDA3EE146DD /* QtDetector.swift */,
 				5E3C504A1435BA73CE275369 /* Settings.swift */,
 				C5FD2BD5169653BA694708AC /* StatusController.swift */,
+				C7D77A90E796F7A43A3AC55A /* TerminalDetector.swift */,
 				52FF0AC8F47708857274EAA6 /* Updater.swift */,
 				D14077F6CDFB7830F412F01C /* Localization */,
 			);
@@ -461,6 +464,7 @@
 				7F15F0DE771D585E253F893B /* QtDetector.swift in Sources */,
 				CCE6AED1AD68BA08CFE2E4D6 /* Settings.swift in Sources */,
 				5EE3E1435ED4BAAEA7C372E0 /* StatusController.swift in Sources */,
+				BF0744627A50810FD767D3E8 /* TerminalDetector.swift in Sources */,
 				46CF5AD1760FEA6FCA3A9288 /* Updater.swift in Sources */,
 				BE028D2E9E5FAA46C77A67B7 /* main.swift in Sources */,
 			);
@@ -666,7 +670,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 12.0;
-				MARKETING_VERSION = 1.11.2;
+				MARKETING_VERSION = 1.11.3;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -753,7 +757,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 12.0;
-				MARKETING_VERSION = 1.11.2;
+				MARKETING_VERSION = 1.11.3;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;

@@ -27,9 +27,20 @@ public final class Session {
     private var anchor = 0       // vị trí bắt đầu của từ đang gõ
     private var qtApp = false    // ô nhập liệu thuộc ứng dụng Qt (xem `replace`)
     private var terminal = false // từ hiện tại gõ ở chế độ terminal (xem `sendKeystrokes`)
+    /// Các lần thay liền nhau của từ đang gõ (chưa có phím nào ứng dụng tự xử lý xen vào): chữ trước mỗi
+    /// lần thay, và chữ sau lần thay cuối (xem `replace`).
+    private var writesBefore: [String] = []
+    private var lastWritten: String?
     /// Vừa xoá lùi khi không có từ nào đang gõ (vd. "hoir " → xoá " " và "r" → còn "hoi"): ở phím chữ tiếp
     /// theo, đọc lại từ trước con trỏ để gõ tiếp (gõ "r" → "hỏi") thay vì bắt đầu từ mới.
     private var continueWordOnNextChar = false
+    /// Từ hiện tại đã được thay chữ (trên màn hình không còn đúng các phím đã gõ).
+    private var wordReplaced = false
+
+    // Nhận biết terminal nhúng trong IDE (xem `handle`, tham số `embeddedTerminalDetection`).
+    private var embedded = false          // ô nhập liệu hiện tại là terminal nhúng (xterm.js)
+    private var expectedAfterPass: Int?   // vị trí con trỏ sau phím vừa cho ứng dụng tự xử lý
+    private var misses = 0                // số lần liên tiếp con trỏ không tiến lên như vậy
 
     public init() {}
 
@@ -37,14 +48,69 @@ public final class Session {
         engine.reset()
         marked = false
         terminal = false
+        clearWrites()
         continueWordOnNextChar = false
+        wordReplaced = false
+        resetDetection()
     }
 
     /// Trả về true nếu bộ gõ đã xử lý phím (ứng dụng không cần xử lý nữa).
     /// `qtApp`: ứng dụng viết bằng Qt (Telegram Desktop…), cần cách thay riêng — xem `replace`.
     /// `terminal`: terminal (không thay được chữ đã gửi đi), dùng `sendKeystrokes`; `forceMarked` được ưu tiên.
+    /// `embeddedTerminalDetection`: IDE có terminal nhúng (VS Code: xterm.js) — cùng một ứng dụng nhưng
+    /// terminal cần gõ như `terminal`, còn editor thì không. Terminal xterm.js gửi ngay mỗi ký tự xuống shell
+    /// rồi bỏ khỏi ô nhập, nên sau một phím ứng dụng tự xử lý, con trỏ không tiến lên như ở editor. Thấy vậy
+    /// hai lần liền thì coi là terminal, cho tới khi có phím/thao tác có thể đổi chỗ focus (click, phím
+    /// tắt, mũi tên, Enter, Tab…).
     public func handle(_ key: Key, _ client: TextClient, options: EngineOptions, forceMarked: Bool,
-                       qtApp: Bool = false, terminal: Bool = false) -> Bool {
+                       qtApp: Bool = false, terminal: Bool = false,
+                       embeddedTerminalDetection: Bool = false) -> Bool {
+        guard embeddedTerminalDetection else {
+            resetDetection()
+            return handleKey(key, client, options: options, forceMarked: forceMarked, qtApp: qtApp,
+                             terminal: terminal)
+        }
+        var sel: (location: Int, length: Int)?
+        var typed: Character?
+        switch key {
+        case .other:
+            resetDetection()
+        case .backspace:
+            expectedAfterPass = nil
+        case let .char(ch):
+            if let v = ch.unicodeScalars.first?.value, v < 0x20 || v == 0x7f {
+                resetDetection()             // Enter, Tab…
+            } else {
+                typed = ch
+                sel = client.selectedRange()
+                if let expected = expectedAfterPass, let sel, sel.length == 0 {
+                    if sel.location < expected {
+                        misses += 1
+                        if misses >= 2 { embedded = true }
+                    } else {
+                        misses = 0
+                    }
+                }
+            }
+        }
+        let handled = handleKey(key, client, options: options, forceMarked: forceMarked, qtApp: qtApp,
+                                terminal: terminal)
+        if let typed, let sel, !handled {
+            expectedAfterPass = sel.location + typed.utf16.count
+        } else {
+            expectedAfterPass = nil
+        }
+        return handled
+    }
+
+    private func resetDetection() {
+        embedded = false
+        expectedAfterPass = nil
+        misses = 0
+    }
+
+    private func handleKey(_ key: Key, _ client: TextClient, options: EngineOptions, forceMarked: Bool,
+                           qtApp: Bool, terminal: Bool) -> Bool {
         self.qtApp = qtApp
         switch key {
         case .other:
@@ -58,7 +124,8 @@ public final class Session {
         case let .char(ch):
             if engine.isEmpty {
                 engine.options = options
-                self.terminal = terminal && !forceMarked
+                wordReplaced = false
+                self.terminal = (terminal || embedded) && !forceMarked
                 if self.terminal {
                     marked = false
                 } else {
@@ -68,6 +135,9 @@ public final class Session {
                     if continueWordOnNextChar && !marked { resync(client) }
                 }
                 continueWordOnNextChar = false
+            } else if embedded && !self.terminal && !marked && !wordReplaced && !forceMarked {
+                // Vừa nhận ra terminal nhúng giữa từ: chưa thay chữ nào, shell có đúng các phím đã gõ.
+                self.terminal = true
             } else if !marked && !self.terminal && !inSync(client.selectedRange()) {
                 resync(client)
             }
@@ -134,6 +204,7 @@ public final class Session {
         }
         marked = false
         terminal = false
+        clearWrites()
     }
 
     /// Terminal gửi ngay mỗi ký tự xuống chương trình đang chạy (shell...), không có văn bản để thay hay
@@ -149,11 +220,15 @@ public final class Session {
         let insert = String(new.dropFirst(common))
         guard deletes > 0 || !insert.isEmpty else { return true }
         client.insertText(String(repeating: "\u{7f}", count: deletes) + insert)
+        wordReplaced = true
         return true
     }
 
     private func perform(_ action: Action, _ client: TextClient, retry ch: Character?) -> Bool {
-        guard case let .replace(old, new) = action else { return false }
+        guard case let .replace(old, new) = action else {
+            clearWrites()   // ứng dụng tự xử lý phím này (và cập nhật lại nội dung)
+            return false
+        }
         if replace(old, new, client, typed: ch) { return true }
         // Không khớp với màn hình: đọc lại từ trước con trỏ rồi xử lý phím này tiếp từ đó.
         resync(client)
@@ -168,6 +243,7 @@ public final class Session {
     /// Bỏ trạng thái hiện tại, nạp lại từ đang nằm ngay trước con trỏ (nếu đọc được).
     private func resync(_ client: TextClient) {
         engine.reset()
+        clearWrites()
         guard let sel = client.selectedRange() else { return }
         anchor = sel.location
         guard sel.location > 0 else { return }
@@ -185,7 +261,10 @@ public final class Session {
         guard let sel = client.selectedRange(), sel.location >= oldLen,
               sel.location == anchor + oldLen else { return false }
         if oldLen > 0, let current = client.text(location: sel.location - oldLen, length: oldLen), current != old {
-            return false
+            // VS Code (Monaco) không cập nhật nội dung cho bộ gõ sau các lần thay của bộ gõ cho tới khi có
+            // phím thường xen vào: vẫn đọc ra chữ trước các lần thay đó (vd. "u" → "ư" → "ừ", gõ tiếp "f" vẫn
+            // đọc thấy "u"). Coi như khớp, nếu không thì phím bị nuốt ("ass" → "á", "uwff" → "ù").
+            guard lastWritten == old, writesBefore.contains(current) else { return false }
         }
         // Chỉ thay phần khác nhau để ứng dụng phải làm ít việc nhất.
         var common = 0
@@ -210,6 +289,14 @@ public final class Session {
         } else {
             client.replaceText(location: start, length: length, with: insert)
         }
+        writesBefore.append(old)
+        lastWritten = new
+        wordReplaced = true
         return true
+    }
+
+    private func clearWrites() {
+        writesBefore.removeAll()
+        lastWritten = nil
     }
 }

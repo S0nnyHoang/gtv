@@ -4,6 +4,20 @@ Mỗi phiên bản là một mục `## <phiên bản> — <ngày>`. Nội dung c
 note trên trang GitHub Releases (workflow `Release`). Phiên bản phải khớp `MARKETING_VERSION` trong
 `project.yml`.
 
+## 1.11.3 — 2026-12-03
+
+### Thay đổi
+- VS Code, Cursor, Windsurf, VSCodium: gõ được tiếng Việt trong terminal tích hợp mà không cần gạch chân;
+  GTV tự nhận ra đang gõ ở terminal hay editor. Từ đầu tiên gõ ngay sau khi chuyển vào terminal có thể
+  chưa kịp nhận ra nếu cần thêm dấu ngay ở 2–3 phím đầu (vd. `ass`).
+
+### Sửa lỗi
+- VS Code: khi không dùng gạch chân, các lần biến đổi liên tiếp làm mất phím hoặc mất dấu (vd. `ass` ra
+  `á` thay vì `as`, `owf` ra `ò` thay vì `ờ`, `ừ` gõ thêm `f` ra `ù` thay vì `ưf`).
+- Bật "Chế độ terminal" cho ứng dụng không phải terminal (VS Code, Telegram, trình duyệt…) làm chữ bị
+  chèn ký tự lạ hoặc dấu cách (`ass` ra `a á ass`). Giờ chế độ terminal chỉ có tác dụng với terminal
+  thật, ứng dụng khác vẫn gõ như thường; mục này chỉ hiện trong menu khi đang ở terminal.
+
 ## 1.11.2 — 2026-11-11
 
 ### Thay đổi

@@ -107,11 +107,14 @@ enum AppMenu {
                          s.markedApps.contains(appBundleID))
             i.representedObject = appBundleID
             menu.addItem(i)
-            let t = item("Chế độ terminal cho \(appName(appBundleID))", Tag.terminalApp.rawValue,
-                         s.terminalApps.contains(appBundleID))
-            t.toolTip = "Cho terminal: gõ không gạch chân bằng cách gửi xoá lùi rồi chữ mới"
-            t.representedObject = appBundleID
-            menu.addItem(t)
+            // Chỉ có ý nghĩa với terminal: ứng dụng khác không hiểu ký tự xoá lùi mà bộ gõ gửi.
+            if TerminalDetector.isTerminal(appBundleID) {
+                let t = item("Chế độ terminal cho \(appName(appBundleID))", Tag.terminalApp.rawValue,
+                             s.terminalApps.contains(appBundleID))
+                t.toolTip = "Cho terminal: gõ không gạch chân bằng cách gửi xoá lùi rồi chữ mới"
+                t.representedObject = appBundleID
+                menu.addItem(t)
+            }
         }
         add("Luôn dùng gạch chân (tương thích tối đa)", .markedAlways, s.alwaysMarked)
 

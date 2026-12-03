@@ -75,6 +75,7 @@ final class GTVInputController: IMKInputController {
         bundleID = client.bundleIdentifier() ?? ""
         Modes.shared.clientActivated(client, bundleID: bundleID)
         _ = QtDetector.isQt(bundleID)   // kiểm tra trước ở luồng nền, có kết quả trước khi cần
+        TerminalDetector.refresh(bundleID)
     }
 
     override func deactivateServer(_ sender: Any!) {
@@ -160,7 +161,8 @@ final class GTVInputController: IMKInputController {
         return session.handle(key, adapter, options: settings.options,
                               forceMarked: settings.useMarked(for: bundleID),
                               qtApp: QtDetector.isQt(bundleID),
-                              terminal: settings.useTerminalMode(for: bundleID))
+                              terminal: settings.useTerminalMode(for: bundleID),
+                              embeddedTerminalDetection: Settings.embeddedTerminalApps.contains(bundleID))
     }
 
     /// Có phím nào được nhấn mà bộ gõ không thấy kể từ phím trước không. Terminal.app tự gửi Delete,

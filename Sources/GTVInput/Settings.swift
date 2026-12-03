@@ -46,6 +46,13 @@ final class Settings {
         "org.tabby", "com.raphaelamorim.rio",
     ]
 
+    /// IDE có terminal nhúng bằng xterm.js (VS Code và các bản dựa trên VS Code): bộ gõ tự nhận ra lúc
+    /// đang gõ trong terminal để gõ như terminal, còn editor gõ như thường (xem `Session.handle`).
+    static let embeddedTerminalApps: Set<String> = [
+        "com.microsoft.VSCode", "com.microsoft.VSCodeInsiders", "com.todesktop.230313mzl4w4u92",   // Cursor
+        "com.exafunction.windsurf", "com.vscodium",
+    ]
+
     private(set) var options: EngineOptions
     var alwaysMarked: Bool {
         didSet { defaults.set(alwaysMarked, forKey: "alwaysMarked") }
@@ -155,8 +162,9 @@ final class Settings {
     }
 
     /// Gạch chân (nếu bật) được ưu tiên hơn chế độ terminal.
+    /// Chỉ dùng cho ứng dụng thực sự là terminal (xem `TerminalDetector`), kể cả khi người dùng đã bật.
     func useTerminalMode(for bundleID: String) -> Bool {
-        terminalApps.contains(bundleID)
+        terminalApps.contains(bundleID) && TerminalDetector.isTerminal(bundleID)
     }
 
     func toggleTerminalMode(for bundleID: String) {

@@ -16,21 +16,31 @@ private final class Field: TextClient {
     /// Mô phỏng terminal: không cho biết con trỏ, không đọc/thay được; mọi ký tự gửi xuống shell ngay,
     /// DEL (0x7f) xoá ký tự cuối dòng lệnh.
     var terminalStyle = false
+    /// Mô phỏng VS Code: sau khi bộ gõ thay chữ, đọc văn bản vẫn ra nội dung cũ cho tới phím thường tiếp theo.
+    var staleAfterReplace = false
+    /// Mô phỏng terminal xterm.js trong VS Code: mọi chữ vào ô nhập được gửi ngay xuống shell (DEL xoá một
+    /// ký tự), ô nhập chỉ còn chữ vừa nhận; thay một đoạn thì shell nhận thêm chữ mới chứ không xoá gì.
+    var xtermStyle = false
+    var detectEmbedded = false
+    private var shell = ""
+    private var staleUnits: [UInt16]?
     private var currentKey: Character?
 
     let session = Session()
     var options = EngineOptions()
 
-    var text: String { String(decoding: units, as: UTF16.self) }
+    var text: String { xtermStyle ? shell : String(decoding: units, as: UTF16.self) }
 
     // MARK: TextClient
     func selectedRange() -> (location: Int, length: Int)? { terminalStyle ? nil : sel }
     func text(location: Int, length: Int) -> String? {
+        let units = staleUnits ?? self.units
         guard readable, !terminalStyle, location >= 0, location + length <= units.count else { return nil }
         return String(decoding: units[location..<location + length], as: UTF16.self)
     }
     func replaceText(location: Int, length: Int, with s: String) {
-        if terminalStyle { insertAtCursor(s); return }   // terminal bỏ qua vùng cần thay
+        if terminalStyle || xtermStyle { insertAtCursor(s); return }   // terminal bỏ qua vùng cần thay
+        if staleAfterReplace, staleUnits == nil { staleUnits = units }
         if qtStyle, let k = currentKey, s == String(k) || s.isEmpty {
             // Qt: chuỗi trùng phím đang bấm -> coi như phím thường; chuỗi rỗng -> bị bỏ qua.
             if !s.isEmpty { insertAtCursor(s) }
@@ -50,6 +60,13 @@ private final class Field: TextClient {
     func insertText(_ text: String) { insertAtCursor(text) }
 
     private func insertAtCursor(_ text: String) {
+        staleUnits = nil
+        if xtermStyle {
+            for c in text { if c == "\u{7f}" { if !shell.isEmpty { shell.removeLast() } } else { shell.append(c) } }
+            units = Array(text.utf16.suffix(1))
+            sel = (units.count, 0)
+            return
+        }
         if terminalStyle {
             var line = self.text
             for c in text { if c == "\u{7f}" { if !line.isEmpty { line.removeLast() } } else { line.append(c) } }
@@ -67,7 +84,7 @@ private final class Field: TextClient {
         for k in keys {
             currentKey = k
             if !session.handle(.char(k), self, options: options, forceMarked: false, qtApp: qtStyle,
-                              terminal: terminalStyle) {
+                              terminal: terminalStyle, embeddedTerminalDetection: detectEmbedded) {
                 insertText(String(k))        // ứng dụng tự xử lý phím
             }
             currentKey = nil
@@ -76,8 +93,8 @@ private final class Field: TextClient {
 
     func backspace() {
         if session.handle(.backspace, self, options: options, forceMarked: false, qtApp: qtStyle,
-                          terminal: terminalStyle) { return }
-        if terminalStyle { insertAtCursor("\u{7f}"); return }
+                          terminal: terminalStyle, embeddedTerminalDetection: detectEmbedded) { return }
+        if terminalStyle || xtermStyle { insertAtCursor("\u{7f}"); return }
         if sel.length > 0 {
             units.removeSubrange(sel.location..<sel.location + sel.length)
         } else if sel.location > 0 {
@@ -280,5 +297,73 @@ final class SessionTests: XCTestCase {
         r.terminalStyle = true
         r.type("cd tesst ")
         XCTAssertEqual(r.text, "cd test ")
+    }
+
+    /// VS Code: đọc văn bản ngay sau lần thay của bộ gõ vẫn ra nội dung cũ.
+    func testStaleAfterReplace() {
+        let cases = [("ass", "as"), ("aas", "ấ"), ("aaa", "aa"), ("owf", "ờ"), ("ddaaf", "đầ"),
+                     ("uwowf", "ườ"), ("nguwowif", "người"), ("tieengs Vieetj", "tiếng Việt"),
+                     ("vieetj", "việt"), ("uwff", "ưf"), ("owff", "ơf"), ("ooff", "ôf"),
+                     ("aaff", "âf"), ("ddaaff", "đâf"), ("uwf", "ừ"), ("aass", "âs")]
+        for (keys, expected) in cases {
+            let f = Field()
+            f.staleAfterReplace = true
+            f.type(keys)
+            XCTAssertEqual(f.text, expected, keys)
+        }
+        let b = Field()
+        b.staleAfterReplace = true
+        b.type("vieetj")
+        b.backspace(); b.backspace()
+        b.type("eets")
+        XCTAssertEqual(b.text, "viết")
+    }
+
+    /// Phím tắt/mũi tên… (ứng dụng tự xử lý).
+    /// Terminal xterm.js trong VS Code: nhận ra sau vài phím rồi gõ như terminal.
+    func testEmbeddedTerminal() {
+        let f = Field()
+        f.xtermStyle = true
+        f.detectEmbedded = true
+        f.type("echo tieengs Vieetj ddepj lawms ass owf uwff vieetj")
+        f.backspace(); f.backspace()
+        f.type("eets nguwowif")
+        XCTAssertEqual(f.text, "echo tiếng Việt đẹp lắm as ờ ưf viết người")
+
+        // Nhận ra ngay trong từ đầu tiên (trước khi phải thay chữ)
+        let g = Field()
+        g.xtermStyle = true
+        g.detectEmbedded = true
+        g.type("tieengs")
+        XCTAssertEqual(g.text, "tiếng")
+
+        // Phím có thể đổi chỗ focus (vd. chuyển sang editor) xoá kết luận
+        _ = g.session.handle(.other, g, options: g.options, forceMarked: false, embeddedTerminalDetection: true)
+        g.type(" ")
+        XCTAssertEqual(g.text, "tiếng ")
+    }
+
+    /// Editor (con trỏ luôn tiến lên) không bao giờ bị coi là terminal nhúng: bật nhận diện vẫn gõ y hệt.
+    func testEmbeddedDetectionKeepsEditorBehavior() {
+        let inputs = ["tieengs Vieetj ddepj lawms ass owf uwff", "Tooi yeeu tieengs Vieetj, ddepj lawms!",
+                      "nguwowif hoaf thuyr aaa ddaaf", "git status tesst [[ ]] ww"]
+        for input in inputs {
+            for stale in [false, true] {
+                let plain = Field(), detect = Field()
+                plain.staleAfterReplace = stale
+                detect.staleAfterReplace = stale
+                detect.detectEmbedded = true
+                plain.type(input); detect.type(input)
+                plain.backspace(); detect.backspace()
+                plain.type("xs"); detect.type("xs")
+                XCTAssertEqual(detect.text, plain.text, input)
+                XCTAssertFalse(detect.text.contains("\u{7f}"), input)
+            }
+        }
+        let a = Field()
+        a.detectEmbedded = true
+        a.suggestions = ["dantri.com.vn", "oops.com"]
+        a.type("dd")
+        XCTAssertEqual(a.text, "đ")
     }
 }
