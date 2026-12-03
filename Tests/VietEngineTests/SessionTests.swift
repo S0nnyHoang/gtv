@@ -22,6 +22,8 @@ private final class Field: TextClient {
     /// ký tự), ô nhập chỉ còn chữ vừa nhận; thay một đoạn thì shell nhận thêm chữ mới chứ không xoá gì.
     var xtermStyle = false
     var detectEmbedded = false
+    /// Mô phỏng ô nhập liệu không báo con trỏ (Herdr): luôn ở 0, không đọc được chữ, chữ đi thẳng xuống shell.
+    var cursorlessStyle = false
     private var shell = ""
     private var staleUnits: [UInt16]?
     private var currentKey: Character?
@@ -29,17 +31,20 @@ private final class Field: TextClient {
     let session = Session()
     var options = EngineOptions()
 
-    var text: String { xtermStyle ? shell : String(decoding: units, as: UTF16.self) }
+    var text: String { xtermStyle || cursorlessStyle ? shell : String(decoding: units, as: UTF16.self) }
 
     // MARK: TextClient
-    func selectedRange() -> (location: Int, length: Int)? { terminalStyle ? nil : sel }
+    func selectedRange() -> (location: Int, length: Int)? {
+        if cursorlessStyle { return (0, 0) }
+        return terminalStyle ? nil : sel
+    }
     func text(location: Int, length: Int) -> String? {
         let units = staleUnits ?? self.units
-        guard readable, !terminalStyle, location >= 0, location + length <= units.count else { return nil }
+        guard readable, !terminalStyle, !cursorlessStyle, location >= 0, location + length <= units.count else { return nil }
         return String(decoding: units[location..<location + length], as: UTF16.self)
     }
     func replaceText(location: Int, length: Int, with s: String) {
-        if terminalStyle || xtermStyle { insertAtCursor(s); return }   // terminal bỏ qua vùng cần thay
+        if terminalStyle || xtermStyle || cursorlessStyle { insertAtCursor(s); return }   // bỏ qua vùng cần thay
         if staleAfterReplace, staleUnits == nil { staleUnits = units }
         if qtStyle, let k = currentKey, s == String(k) || s.isEmpty {
             // Qt: chuỗi trùng phím đang bấm -> coi như phím thường; chuỗi rỗng -> bị bỏ qua.
@@ -61,7 +66,7 @@ private final class Field: TextClient {
 
     private func insertAtCursor(_ text: String) {
         staleUnits = nil
-        if xtermStyle {
+        if xtermStyle || cursorlessStyle {
             for c in text { if c == "\u{7f}" { if !shell.isEmpty { shell.removeLast() } } else { shell.append(c) } }
             units = Array(text.utf16.suffix(1))
             sel = (units.count, 0)
@@ -94,7 +99,7 @@ private final class Field: TextClient {
     func backspace() {
         if session.handle(.backspace, self, options: options, forceMarked: false, qtApp: qtStyle,
                           terminal: terminalStyle, embeddedTerminalDetection: detectEmbedded) { return }
-        if terminalStyle || xtermStyle { insertAtCursor("\u{7f}"); return }
+        if terminalStyle || xtermStyle || cursorlessStyle { insertAtCursor("\u{7f}"); return }
         if sel.length > 0 {
             units.removeSubrange(sel.location..<sel.location + sel.length)
         } else if sel.location > 0 {
@@ -365,5 +370,31 @@ final class SessionTests: XCTestCase {
         a.suggestions = ["dantri.com.vn", "oops.com"]
         a.type("dd")
         XCTAssertEqual(a.text, "đ")
+    }
+
+    /// Ô nhập liệu không báo con trỏ (Herdr): nhận ra sau vài phím, các từ sau gõ bằng gạch chân.
+    func testCursorlessField() {
+        let f = Field()
+        f.cursorlessStyle = true
+        f.type("echo tieengs Vieetj ass owf ")
+        XCTAssertEqual(f.text, "echo tiếng Việt as ờ ")
+        // Phím mũi tên/Enter không xoá kết luận (vẫn là ô nhập liệu đó)
+        _ = f.session.handle(.other, f, options: f.options, forceMarked: false)
+        f.type("\r")
+        f.type("ddaay laf ")
+        XCTAssertEqual(f.text, "echo tiếng Việt as ờ \rđây là ")
+        // Đổi ô nhập liệu (reset) thì quan sát lại từ đầu
+        f.session.reset()
+        f.type("hoaf ")
+        XCTAssertEqual(f.text, "echo tiếng Việt as ờ \rđây là hoaf ")
+    }
+
+    /// Ô nhập liệu thường bắt đầu từ vị trí 0 (ô trống) không bị coi là không báo con trỏ.
+    func testEmptyFieldNotCursorless() {
+        let f = Field()
+        f.type("tieengs Vieetj ass owf")
+        f.selectAll(); f.backspace()
+        f.type("aa ddaay laf hoaf")
+        XCTAssertEqual(f.text, "â đây là hòa")
     }
 }

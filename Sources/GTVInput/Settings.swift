@@ -44,6 +44,7 @@ final class Settings {
         "com.apple.Terminal", "com.googlecode.iterm2", "net.kovidgoyal.kitty", "io.alacritty",
         "com.github.wez.wezterm", "dev.warp.Warp-Stable", "com.mitchellh.ghostty", "co.zeit.hyper",
         "org.tabby", "com.raphaelamorim.rio",
+        "dev.herdr.app",   // Herdr: phiên shell do tiến trình nền herdr-core giữ (app không mở pty)
     ]
 
     /// IDE có terminal nhúng bằng xterm.js (VS Code và các bản dựa trên VS Code): bộ gõ tự nhận ra lúc
@@ -128,6 +129,16 @@ final class Settings {
                 defaults.set(markedApps.sorted(), forKey: "markedApps")
             }
         }
+        // Terminal mới được thêm vào danh sách mặc định (vd. Herdr): thêm vào danh sách đã lưu của người dùng
+        // một lần — nếu sau đó người dùng tắt thì không thêm lại.
+        let seen = Set(defaults.stringArray(forKey: "knownDefaultTerminalApps") ?? Settings.defaultTerminalApps
+            .filter { $0 != "dev.herdr.app" })   // bản 1.11.2–1.11.3 chưa lưu danh sách này
+        let added = Set(Settings.defaultTerminalApps).subtracting(seen)
+        if !added.isEmpty, defaults.object(forKey: "terminalApps") != nil {
+            terminalApps.formUnion(added)
+            defaults.set(terminalApps.sorted(), forKey: "terminalApps")
+        }
+        defaults.set(Settings.defaultTerminalApps, forKey: "knownDefaultTerminalApps")
         showStatusIcon = defaults.bool(forKey: "showStatusIcon")
         playSwitchSound = defaults.bool(forKey: "playSwitchSound")
         selectAtLogin = defaults.bool(forKey: "selectAtLogin")
@@ -163,8 +174,15 @@ final class Settings {
 
     /// Gạch chân (nếu bật) được ưu tiên hơn chế độ terminal.
     /// Chỉ dùng cho ứng dụng thực sự là terminal (xem `TerminalDetector`), kể cả khi người dùng đã bật.
+    /// Terminal có trong danh sách mặc định thì tin luôn (có terminal giữ phiên shell ở tiến trình nền nên
+    /// app không mở pty, như Herdr).
     func useTerminalMode(for bundleID: String) -> Bool {
-        terminalApps.contains(bundleID) && TerminalDetector.isTerminal(bundleID)
+        terminalApps.contains(bundleID) && Settings.isKnownTerminal(bundleID)
+    }
+
+    /// Ứng dụng là terminal: có trong danh sách mặc định, hoặc đang mở pty (xem `TerminalDetector`).
+    static func isKnownTerminal(_ bundleID: String) -> Bool {
+        defaultTerminalApps.contains(bundleID) || TerminalDetector.isTerminal(bundleID)
     }
 
     func toggleTerminalMode(for bundleID: String) {

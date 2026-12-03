@@ -1,4 +1,5 @@
 import AppKit
+import MachO
 import Sparkle
 
 /// Tự động cập nhật bằng Sparkle.
@@ -16,6 +17,8 @@ final class Updater: NSObject, SPUUpdaterDelegate, SPUStandardUserDriverDelegate
     private var updater: SPUUpdater?
     private var userDriver: SPUStandardUserDriver?
     private var hostURL: URL?
+    private var lastDiskCheck: TimeInterval = -.infinity
+    private var launcherRunFor: String?   // build của GTV.app đã chạy launcher để cập nhật bộ gõ
 
     var isAvailable: Bool { updater != nil }
 
@@ -47,7 +50,7 @@ final class Updater: NSObject, SPUUpdaterDelegate, SPUStandardUserDriverDelegate
 
     /// Số build (CFBundleVersion) của GTV.app trên đĩa (đọc mới, không dùng bộ đệm của Bundle).
     private func installedBuild() -> String {
-        guard let url = hostURL?.appendingPathComponent("Contents/Info.plist"),
+        guard let url = (hostURL ?? Settings.launcherURL())?.appendingPathComponent("Contents/Info.plist"),
               let info = NSDictionary(contentsOf: url) else { return "0" }
         return info["CFBundleVersion"] as? String ?? "0"
     }
@@ -63,8 +66,40 @@ final class Updater: NSObject, SPUUpdaterDelegate, SPUStandardUserDriverDelegate
     /// cập nhật bộ gõ tại chỗ (tiến trình này sẽ bị thay bằng bản mới).
     private func syncInputMethodIfNeeded() {
         guard installedIsNewer else { return }
-        DebugLog.write("GTV.app (\(installedBuild())) mới hơn bộ gõ (\(ownBuild)): chạy GTV.app để cập nhật bộ gõ")
+        let build = installedBuild()
+        guard launcherRunFor != build else { return }   // đã chạy cho bản này (tránh lặp nếu cập nhật lỗi)
+        launcherRunFor = build
+        DebugLog.write("GTV.app (\(build)) mới hơn bộ gõ (\(ownBuild)): chạy GTV.app để cập nhật bộ gõ")
         Settings.runLauncher([])
+    }
+
+    /// Gọi khi ô nhập liệu được focus. Phát hiện GTV.app được thay mà bộ gõ không biết — người dùng tải
+    /// DMG rồi kéo bản mới vào Applications nhưng không mở — để không chạy mãi bản cũ cho tới khi mở lại
+    /// GTV. Chỉ đọc Info.plist, tối đa 10 giây một lần.
+    func checkInstalledVersion() {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - lastDiskCheck >= 10 else { return }
+        lastDiskCheck = now
+        if runningStaleExecutable() {
+            // Bộ gõ đã được cập nhật nhưng tiến trình này chạy từ file cũ (macOS mở lại bộ gõ đúng lúc đang
+            // chép bản mới). Thoát để macOS mở lại bản mới ở phím gõ tiếp theo.
+            DebugLog.write("Đang chạy file cũ của bộ gõ: thoát để chạy bản mới")
+            exit(0)
+        }
+        syncInputMethodIfNeeded()
+    }
+
+    /// File chạy của tiến trình này đã bị thay trên đĩa (so inode của file đang nạp trong bộ nhớ với file
+    /// cùng đường dẫn hiện tại).
+    private func runningStaleExecutable() -> Bool {
+        guard let header = _dyld_get_image_header(0), let path = Bundle.main.executablePath else { return false }
+        var region = proc_regionwithpathinfo()
+        let size = Int32(MemoryLayout<proc_regionwithpathinfo>.size)
+        guard proc_pidinfo(getpid(), PROC_PIDREGIONPATHINFO, UInt64(UInt(bitPattern: header)), &region, size) == size
+        else { return false }
+        var st = stat()
+        guard stat(path, &st) == 0 else { return false }
+        return region.prp_vip.vip_vi.vi_stat.vst_ino != st.st_ino
     }
 
     /// Sparkle chỉ mở lại app sau khi cài nếu app đó đang chạy; GTV.app thường không chạy (bộ gõ mới là

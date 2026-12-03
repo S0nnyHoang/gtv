@@ -114,6 +114,9 @@ do {
     } else if !sameBuild(bundled, installed) {
         stopRunningInput()
         try updateInPlace()
+        // Trong lúc chép, macOS có thể đã mở lại bộ gõ (có phím gõ vào ứng dụng nào đó) từ file cũ: tiến
+        // trình đó chạy code cũ dù Info.plist đã mới, và lệnh mở ở bước 4 sẽ không mở bản mới. Tắt lần nữa.
+        stopRunningInput()
         updated = true
     }
     if updated { clearQuarantine(installed) }

@@ -76,6 +76,8 @@ final class GTVInputController: IMKInputController {
         Modes.shared.clientActivated(client, bundleID: bundleID)
         _ = QtDetector.isQt(bundleID)   // kiểm tra trước ở luồng nền, có kết quả trước khi cần
         TerminalDetector.refresh(bundleID)
+        // Ngoài lúc đang xử lý ô nhập liệu: có thể chạy GTV.app để cập nhật bộ gõ.
+        DispatchQueue.main.async { Updater.shared.checkInstalledVersion() }
     }
 
     override func deactivateServer(_ sender: Any!) {

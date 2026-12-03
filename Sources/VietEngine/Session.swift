@@ -41,6 +41,8 @@ public final class Session {
     private var embedded = false          // ô nhập liệu hiện tại là terminal nhúng (xterm.js)
     private var expectedAfterPass: Int?   // vị trí con trỏ sau phím vừa cho ứng dụng tự xử lý
     private var misses = 0                // số lần liên tiếp con trỏ không tiến lên như vậy
+    private var zeroes = 0                // số lần liên tiếp con trỏ vẫn ở 0 sau phím ứng dụng tự xử lý
+    private var cursorless = false        // ô nhập liệu không báo con trỏ thật: gõ bằng gạch chân
 
     public init() {}
 
@@ -65,30 +67,36 @@ public final class Session {
     public func handle(_ key: Key, _ client: TextClient, options: EngineOptions, forceMarked: Bool,
                        qtApp: Bool = false, terminal: Bool = false,
                        embeddedTerminalDetection: Bool = false) -> Bool {
-        guard embeddedTerminalDetection else {
-            resetDetection()
-            return handleKey(key, client, options: options, forceMarked: forceMarked, qtApp: qtApp,
-                             terminal: terminal)
-        }
+        if !embeddedTerminalDetection { embedded = false; misses = 0 }
         var sel: (location: Int, length: Int)?
         var typed: Character?
         switch key {
         case .other:
-            resetDetection()
+            resetTracking()
         case .backspace:
             expectedAfterPass = nil
         case let .char(ch):
             if let v = ch.unicodeScalars.first?.value, v < 0x20 || v == 0x7f {
-                resetDetection()             // Enter, Tab…
+                resetTracking()              // Enter, Tab…
             } else {
                 typed = ch
                 sel = client.selectedRange()
                 if let expected = expectedAfterPass, let sel, sel.length == 0 {
-                    if sel.location < expected {
-                        misses += 1
-                        if misses >= 2 { embedded = true }
+                    if embeddedTerminalDetection {
+                        if sel.location < expected {
+                            misses += 1
+                            if misses >= 2 { embedded = true }
+                        } else {
+                            misses = 0
+                        }
+                    }
+                    // Ô nhập liệu không báo con trỏ thật (luôn ở 0, vd. terminal giữ phiên shell ở tiến trình
+                    // nền như Herdr): không thay chữ được, các từ sau gõ bằng gạch chân.
+                    if sel.location == 0 {
+                        zeroes += 1
+                        if zeroes >= 2 { cursorless = true }
                     } else {
-                        misses = 0
+                        zeroes = 0
                     }
                 }
             }
@@ -103,10 +111,18 @@ public final class Session {
         return handled
     }
 
-    private func resetDetection() {
+    /// Phím có thể đổi chỗ focus/con trỏ: bỏ các quan sát dở dang và kết luận "terminal nhúng". Kết luận
+    /// "không báo con trỏ" giữ tới khi đổi ô nhập liệu (`reset`).
+    private func resetTracking() {
         embedded = false
         expectedAfterPass = nil
         misses = 0
+        zeroes = 0
+    }
+
+    private func resetDetection() {
+        resetTracking()
+        cursorless = false
     }
 
     private func handleKey(_ key: Key, _ client: TextClient, options: EngineOptions, forceMarked: Bool,
@@ -130,7 +146,7 @@ public final class Session {
                     marked = false
                 } else {
                     let sel = client.selectedRange()
-                    marked = forceMarked || sel == nil
+                    marked = forceMarked || sel == nil || cursorless
                     anchor = sel?.location ?? 0
                     if continueWordOnNextChar && !marked { resync(client) }
                 }

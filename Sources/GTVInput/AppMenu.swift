@@ -108,7 +108,7 @@ enum AppMenu {
             i.representedObject = appBundleID
             menu.addItem(i)
             // Chỉ có ý nghĩa với terminal: ứng dụng khác không hiểu ký tự xoá lùi mà bộ gõ gửi.
-            if TerminalDetector.isTerminal(appBundleID) {
+            if Settings.isKnownTerminal(appBundleID) {
                 let t = item("Chế độ terminal cho \(appName(appBundleID))", Tag.terminalApp.rawValue,
                              s.terminalApps.contains(appBundleID))
                 t.toolTip = "Cho terminal: gõ không gạch chân bằng cách gửi xoá lùi rồi chữ mới"

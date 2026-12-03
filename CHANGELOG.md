@@ -4,6 +4,21 @@ Mỗi phiên bản là một mục `## <phiên bản> — <ngày>`. Nội dung c
 note trên trang GitHub Releases (workflow `Release`). Phiên bản phải khớp `MARKETING_VERSION` trong
 `project.yml`.
 
+## 1.11.4 — 2026-12-03
+
+### Thay đổi
+- Hỗ trợ terminal Herdr (gõ không gạch chân như các terminal khác). Herdr được tự thêm vào danh sách
+  "Chế độ terminal" một lần, kể cả khi đã từng chỉnh danh sách này.
+- Ứng dụng không báo vị trí con trỏ cho bộ gõ (vd. terminal mới chưa có trong danh sách) trước đây không gõ
+  được tiếng Việt; giờ GTV tự nhận ra sau vài phím và gõ bằng gạch chân.
+
+### Sửa lỗi
+- Sau khi cập nhật, menu đã báo phiên bản mới nhưng bộ gõ vẫn chạy code cũ (các lỗi đã sửa vẫn còn) cho
+  tới khi thoát GTV rồi mở lại. Nguyên nhân: macOS mở lại bộ gõ từ file cũ đúng lúc đang chép bản mới.
+- Cập nhật bằng tay (kéo GTV.app mới từ DMG vào Applications) mà không mở lại GTV thì bộ gõ cũ vẫn chạy
+  cho tới khi thoát GTV. Giờ GTV tự nhận ra bản mới và cập nhật bộ gõ (áp dụng cho các lần cập nhật từ
+  bản 1.11.4 trở đi).
+
 ## 1.11.3 — 2026-12-03
 
 ### Thay đổi
