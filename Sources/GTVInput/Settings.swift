@@ -154,6 +154,15 @@ final class Settings {
         NotificationCenter.default.post(name: .gtvSettingsChanged, object: nil)
     }
 
+    /// Tóm tắt cài đặt cho nhật ký chẩn đoán.
+    var summary: String {
+        let o = options
+        return "kiểu gõ=\(o.method) bảng mã=\(o.charset) dấu kiểu mới=\(o.modernToneStyle) " +
+            "tự khôi phục=\(o.autoRestore) phím tắt=\(hotkey) luôn gạch chân=\(alwaysMarked) " +
+            "gạch chân=\(markedApps.sorted()) terminal=\(terminalApps.sorted()) " +
+            "loại trừ=\(excludedApps.sorted()) chọn khi đăng nhập=\(selectAtLogin)"
+    }
+
     func update(_ change: (inout EngineOptions) -> Void) {
         change(&options)
         defaults.set(options.method.rawValue, forKey: "method")

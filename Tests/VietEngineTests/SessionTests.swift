@@ -397,4 +397,31 @@ final class SessionTests: XCTestCase {
         f.type("aa ddaay laf hoaf")
         XCTAssertEqual(f.text, "â đây là hòa")
     }
+
+    /// Chẩn đoán: báo bất thường khi văn bản đổi ngoài tầm bộ gõ, và không bao giờ kèm chữ đã gõ.
+    func testDiagnosticsHooks() {
+        let f = Field()
+        var traces: [String] = [], anomalies: [String] = []
+        f.session.onTrace = { traces.append($0) }
+        f.session.onAnomaly = { anomalies.append($0) }
+        f.type("vieetj")
+        XCTAssertTrue(traces.contains { $0.hasPrefix("thay:") }, "\(traces)")
+        f.selectAll()      // Cmd+A: bộ gõ không thấy
+        f.backspace()
+        XCTAssertFalse(anomalies.isEmpty)
+
+        let g = Field()
+        g.readable = false
+        var gAnomalies: [String] = []
+        g.session.onAnomaly = { gAnomalies.append($0) }
+        g.type("ow")
+        g.selectAll()
+        g.type("uw")
+        XCTAssertEqual(g.text, "ư")
+        for message in traces + anomalies + gAnomalies {
+            for word in ["vieetj", "việt", "viêt", "ơ", "ư", "uw", "ow"] {
+                XCTAssertFalse(message.contains(word), "lộ nội dung gõ: \(message)")
+            }
+        }
+    }
 }

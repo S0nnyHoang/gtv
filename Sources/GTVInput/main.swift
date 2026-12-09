@@ -6,6 +6,9 @@ let connectionName = Bundle.main.infoDictionary?["InputMethodConnectionName"] as
     ?? "com.gtv.inputmethod.GTV_Connection"
 let server = IMKServer(name: connectionName, bundleIdentifier: Bundle.main.bundleIdentifier)
 
+Log.write("Khởi động bộ gõ — \(Log.systemSummary)")
+Log.write("Cài đặt: \(Settings.shared.summary)")
+
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)   // không hiện trên Dock
 StatusController.shared.start()

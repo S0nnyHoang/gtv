@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import UniformTypeIdentifiers
 
 /// Menu cài đặt, dùng cho cả biểu tượng V/E trên thanh menu và menu bộ gõ của macOS.
@@ -11,7 +12,7 @@ enum AppMenu {
         case markedApp = 40, markedAlways, terminalApp
         case hotkey = 50   // 50 + ToggleHotkey.rawValue
         case excludeCurrent = 60, addExcluded
-        case showStatusIcon = 70, playSwitchSound, selectAtLogin, checkForUpdates, autoCheckUpdates
+        case showStatusIcon = 70, playSwitchSound, selectAtLogin, checkForUpdates, autoCheckUpdates, openLog
         case quit = 99
         case removeExcluded = 1000   // 1000 + vị trí trong excludedSorted()
     }
@@ -124,6 +125,7 @@ enum AppMenu {
             add("Tự động kiểm tra cập nhật", .autoCheckUpdates, Updater.shared.automaticallyChecks)
         }
         add("Hiện biểu tượng GTV trên thanh menu", .showStatusIcon, s.showStatusIcon)
+        add("Mở nhật ký chẩn đoán…", .openLog, false)
         add("Thoát GTV", .quit, false)
         return menu
     }
@@ -138,6 +140,7 @@ enum AppMenu {
     static func perform(_ item: NSMenuItem, appBundleID fallbackAppID: String) {
         let s = Settings.shared
         let appBundleID = item.representedObject as? String ?? fallbackAppID
+        Log.write("Menu: \(item.title) (ứng dụng: \(appBundleID.isEmpty ? "-" : appBundleID))")
         if item.tag >= Tag.removeExcluded.rawValue {
             let list = excludedSorted()
             let index = item.tag - Tag.removeExcluded.rawValue
@@ -176,6 +179,15 @@ enum AppMenu {
             s.playSwitchSound.toggle()
         case .selectAtLogin:
             s.selectAtLogin.toggle()
+        case .openLog:
+            // Ghi kèm trạng thái hiện tại rồi chọn sẵn file trong Finder để người dùng đính kèm khi báo lỗi.
+            Log.write("Người dùng mở nhật ký — \(Log.systemSummary)")
+            Log.write("Cài đặt: \(s.summary)")
+            Log.write("Bộ gõ hiện tại: \(InputSources.currentID ?? "-"), Secure Input: \(IsSecureEventInputEnabled() ? "bật" : "tắt")")
+            Diagnostics.dump()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                NSWorkspace.shared.activateFileViewerSelecting([Log.fileURL])
+            }
         case .checkForUpdates:
             // Đợi menu đóng hẳn rồi mới mở cửa sổ của Sparkle.
             DispatchQueue.main.async { Updater.shared.checkForUpdates() }

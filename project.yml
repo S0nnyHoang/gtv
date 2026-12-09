@@ -52,6 +52,7 @@ targets:
     platform: macOS
     sources:
       - Sources/GTVInput
+      - Sources/Shared
       - path: Resources/icon.tiff
         buildPhase: resources
       - path: Resources/icon-vi.tiff
@@ -77,6 +78,7 @@ targets:
     platform: macOS
     sources:
       - Sources/GTVLauncher
+      - Sources/Shared
       - path: Resources/AppIcon.icns
         buildPhase: resources
     dependencies:

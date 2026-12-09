@@ -1,3 +1,4 @@
+import Carbon
 import Cocoa
 import InputMethodKit
 import VietEngine
@@ -61,6 +62,10 @@ final class GTVInputController: IMKInputController {
     private var seenKeys = 0
     private var keyOffset: Int?
     private var lastKeyTime: TimeInterval?
+    /// Ứng dụng được ghi nhật ký gần nhất (chung cho mọi controller: chỉ ghi khi đổi ứng dụng).
+    private static var lastLoggedApp = ""
+    /// Việc Session làm với phím đang xử lý (gom lại thành một dòng chẩn đoán, xem `Diagnostics`).
+    private var keyActions: [String] = []
 
     // MARK: - Vòng đời
 
@@ -76,12 +81,28 @@ final class GTVInputController: IMKInputController {
         Modes.shared.clientActivated(client, bundleID: bundleID)
         _ = QtDetector.isQt(bundleID)   // kiểm tra trước ở luồng nền, có kết quả trước khi cần
         TerminalDetector.refresh(bundleID)
+        if bundleID != Self.lastLoggedApp {
+            Self.lastLoggedApp = bundleID
+            Log.write("Focus \(bundleID.isEmpty ? "(không rõ ứng dụng)" : bundleID): \(inputModeDescription())")
+        }
+        let app = bundleID
+        session.onDetect = { [weak self] in
+            Log.write("\(app): \($0)")
+            self?.keyActions.append("nhận ra \($0)")
+        }
+        session.onTrace = { [weak self] in self?.keyActions.append($0) }
+        session.onAnomaly = { [weak self] in
+            Diagnostics.anomaly(app, $0)
+            self?.keyActions.append("! \($0)")
+        }
+        Diagnostics.trace("focus \(app.isEmpty ? "(không rõ)" : app) — \(Modes.shared.vietnamese ? "vi" : "en")")
         // Ngoài lúc đang xử lý ô nhập liệu: có thể chạy GTV.app để cập nhật bộ gõ.
         DispatchQueue.main.async { Updater.shared.checkInstalledVersion() }
     }
 
     override func deactivateServer(_ sender: Any!) {
         commit(sender)
+        Diagnostics.trace("rời ô nhập liệu (\(bundleID))")
     }
 
     override func commitComposition(_ sender: Any!) {
@@ -123,6 +144,7 @@ final class GTVInputController: IMKInputController {
                     // Phím tắt như ⌘⇧Z được ứng dụng xử lý trước, bộ gõ không thấy phím Z:
                     // hỏi hệ thống xem có phím/click nào xen vào không.
                     if let armed = hotkeyArmedAt, Hotkey.isCleanTap(since: armed) {
+                        Diagnostics.trace("\(bundleID) phím tắt chuyển Anh/Việt (đang \(Modes.shared.vietnamese ? "vi" : "en"))")
                         commit(client)
                         // Chọn chế độ ngoài lúc đang xử lý sự kiện phím.
                         DispatchQueue.main.async { Modes.shared.toggle() }
@@ -135,14 +157,20 @@ final class GTVInputController: IMKInputController {
             return false
         case .keyDown:
             hotkeyArmedAt = nil
-            if missedKeys(event), settings.useTerminalMode(for: bundleID) { session.reset() }
+            if missedKeys(event), settings.useTerminalMode(for: bundleID) {
+                Diagnostics.trace("\(bundleID) có phím ứng dụng tự xử lý mà bộ gõ không thấy (Delete, mũi tên…): bỏ từ")
+                session.reset()
+            }
         default:                             // click chuột: con trỏ có thể đã đổi chỗ
+            Diagnostics.trace("\(bundleID) click chuột: chốt từ")
             commit(client)
             return false
         }
 
         // Chế độ tiếng Anh, hoặc ứng dụng loại trừ: phím đi thẳng.
         guard Modes.shared.vietnamese, !settings.excludedApps.contains(bundleID) else {
+            Diagnostics.trace("\(bundleID) en \(describe(event, flags)) → đi thẳng" +
+                              (Modes.shared.vietnamese ? " (ứng dụng loại trừ)" : ""))
             commit(client)
             return false
         }
@@ -160,11 +188,31 @@ final class GTVInputController: IMKInputController {
 
         adapter.client = client
         defer { adapter.client = nil }
-        return session.handle(key, adapter, options: settings.options,
-                              forceMarked: settings.useMarked(for: bundleID),
-                              qtApp: QtDetector.isQt(bundleID),
-                              terminal: settings.useTerminalMode(for: bundleID),
-                              embeddedTerminalDetection: Settings.embeddedTerminalApps.contains(bundleID))
+        keyActions.removeAll()
+        let handled = session.handle(key, adapter, options: settings.options,
+                                     forceMarked: settings.useMarked(for: bundleID),
+                                     qtApp: QtDetector.isQt(bundleID),
+                                     terminal: settings.useTerminalMode(for: bundleID),
+                                     embeddedTerminalDetection: Settings.embeddedTerminalApps.contains(bundleID))
+        Diagnostics.trace("\(bundleID) vi \(describe(event, flags)) → \(handled ? "bộ gõ xử lý" : "đi thẳng")" +
+                          (keyActions.isEmpty ? "" : ": " + keyActions.joined(separator: "; ")) +
+                          " | từ đang gõ: \(session.engine.displayed.count) ký tự")
+        return handled
+    }
+
+    /// Mô tả phím cho chẩn đoán: chỉ loại phím, không có ký tự.
+    private func describe(_ event: NSEvent, _ flags: NSEvent.ModifierFlags) -> String {
+        if !flags.isDisjoint(with: [.command, .control, .option]) {
+            let mods = (flags.contains(.control) ? "⌃" : "") + (flags.contains(.option) ? "⌥" : "") +
+                (flags.contains(.shift) ? "⇧" : "") + (flags.contains(.command) ? "⌘" : "")
+            return "phím tắt \(mods)+phím \(event.keyCode)"
+        }
+        if event.keyCode == 51 { return "xoá lùi" }
+        if let chars = event.characters, chars.count == 1, let ch = chars.first {
+            let cls = Diagnostics.keyClass(ch)
+            return cls == "phím điều khiển" ? "phím \(event.keyCode)" : cls
+        }
+        return "phím \(event.keyCode)"   // mũi tên, F1…
     }
 
     /// Có phím nào được nhấn mà bộ gõ không thấy kể từ phím trước không. Terminal.app tự gửi Delete,
@@ -188,6 +236,26 @@ final class GTVInputController: IMKInputController {
         // Độ lệch thật chỉ tăng (có phím bộ gõ không thấy); đo ra nhỏ hơn là bộ đếm chưa kịp tính phím này.
         keyOffset = max(last, offset)
         return offset > last
+    }
+
+    /// Cách gõ GTV chọn cho ứng dụng hiện tại (cho nhật ký chẩn đoán).
+    private func inputModeDescription() -> String {
+        let s = Settings.shared
+        var parts: [String] = []
+        if s.excludedApps.contains(bundleID) { parts.append("loại trừ (luôn tiếng Anh)") }
+        if s.useMarked(for: bundleID) {
+            parts.append("gạch chân")
+        } else if s.terminalApps.contains(bundleID) {
+            parts.append(s.useTerminalMode(for: bundleID) ? "terminal" : "terminal (bị bỏ qua: không phải terminal)")
+        } else if Settings.embeddedTerminalApps.contains(bundleID) {
+            parts.append("thường + nhận diện terminal nhúng")
+        } else {
+            parts.append("thường")
+        }
+        if QtDetector.isQt(bundleID) { parts.append("Qt") }
+        if TerminalDetector.isTerminal(bundleID) { parts.append("có pty") }
+        if IsSecureEventInputEnabled() { parts.append("Secure Input đang bật") }
+        return parts.joined(separator: ", ")
     }
 
     // MARK: - Menu trong biểu tượng bộ gõ của macOS

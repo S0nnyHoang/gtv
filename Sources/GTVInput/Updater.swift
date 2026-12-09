@@ -31,7 +31,7 @@ final class Updater: NSObject, SPUUpdaterDelegate, SPUStandardUserDriverDelegate
         // Không cập nhật được bản chạy thẳng từ DMG (ổ chỉ đọc) hoặc GTV.app đời cũ chưa có cấu hình Sparkle.
         guard let appURL = Settings.launcherURL(), !appURL.path.hasPrefix("/Volumes/"),
               let host = Bundle(url: appURL), host.object(forInfoDictionaryKey: "SUFeedURL") != nil else {
-            DebugLog.write("Sparkle: không có GTV.app phù hợp để cập nhật")
+            Log.write("Sparkle: không có GTV.app phù hợp để cập nhật")
             return
         }
         hostURL = appURL
@@ -42,9 +42,9 @@ final class Updater: NSObject, SPUUpdaterDelegate, SPUStandardUserDriverDelegate
             try updater.start()
             self.userDriver = driver
             self.updater = updater
-            DebugLog.write("Sparkle: đã khởi động cho \(appURL.path), phiên bản \(host.object(forInfoDictionaryKey: "CFBundleShortVersionString") ?? "?")")
+            Log.write("Sparkle: đã khởi động cho \(appURL.path), phiên bản \(host.object(forInfoDictionaryKey: "CFBundleShortVersionString") ?? "?")")
         } catch {
-            DebugLog.write("Sparkle: không khởi động được: \(error.localizedDescription)")
+            Log.write("Sparkle: không khởi động được: \(error.localizedDescription)")
         }
     }
 
@@ -69,7 +69,7 @@ final class Updater: NSObject, SPUUpdaterDelegate, SPUStandardUserDriverDelegate
         let build = installedBuild()
         guard launcherRunFor != build else { return }   // đã chạy cho bản này (tránh lặp nếu cập nhật lỗi)
         launcherRunFor = build
-        DebugLog.write("GTV.app (\(build)) mới hơn bộ gõ (\(ownBuild)): chạy GTV.app để cập nhật bộ gõ")
+        Log.write("GTV.app (\(build)) mới hơn bộ gõ (\(ownBuild)): chạy GTV.app để cập nhật bộ gõ")
         Settings.runLauncher([])
     }
 
@@ -83,7 +83,7 @@ final class Updater: NSObject, SPUUpdaterDelegate, SPUStandardUserDriverDelegate
         if runningStaleExecutable() {
             // Bộ gõ đã được cập nhật nhưng tiến trình này chạy từ file cũ (macOS mở lại bộ gõ đúng lúc đang
             // chép bản mới). Thoát để macOS mở lại bản mới ở phím gõ tiếp theo.
-            DebugLog.write("Đang chạy file cũ của bộ gõ: thoát để chạy bản mới")
+            Log.write("Đang chạy file cũ của bộ gõ: thoát để chạy bản mới")
             exit(0)
         }
         syncInputMethodIfNeeded()
@@ -128,7 +128,7 @@ final class Updater: NSObject, SPUUpdaterDelegate, SPUStandardUserDriverDelegate
     }
 
     func updater(_ updater: SPUUpdater, willInstallUpdate item: SUAppcastItem) {
-        DebugLog.write("Sparkle: bắt đầu cài \(item.displayVersionString) (build \(item.versionString))")
+        Log.write("Sparkle: bắt đầu cài \(item.displayVersionString) (build \(item.versionString))")
         watchForInstall(deadline: Date().addingTimeInterval(120))
     }
 

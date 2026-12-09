@@ -66,7 +66,7 @@ final class Modes {
     }
 
     private func suspend(_ reason: String) {
-        DebugLog.write("tạm dừng theo dõi (\(reason)), gtvInUse=\(gtvInUse), hiện tại=\(InputSources.currentID ?? "-")")
+        Log.write("tạm dừng theo dõi (\(reason)), gtvInUse=\(gtvInUse), hiện tại=\(InputSources.currentID ?? "-")")
         suspended = true
         pendingLeaveGTV?.cancel()
         pendingLeaveGTV = nil
@@ -77,7 +77,7 @@ final class Modes {
     /// 2 phút (đủ thời gian nhập mật khẩu).
     private func resume(_ reason: String) {
         let locked = Self.isScreenLocked
-        DebugLog.write("tiếp tục (\(reason)), màn hình khoá=\(locked), gtvInUse=\(gtvInUse), hiện tại=\(InputSources.currentID ?? "-")")
+        Log.write("tiếp tục (\(reason)), màn hình khoá=\(locked), gtvInUse=\(gtvInUse), hiện tại=\(InputSources.currentID ?? "-")")
         if locked {
             let startPolling = unlockDeadline == nil
             unlockDeadline = Date().addingTimeInterval(120)
@@ -92,7 +92,7 @@ final class Modes {
         guard let deadline = unlockDeadline else { return }
         if !Self.isScreenLocked {
             unlockDeadline = nil
-            DebugLog.write("màn hình đã hết khoá")
+            Log.write("màn hình đã hết khoá")
             unlocked()
         } else if Date() < deadline {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.pollUnlock() }
@@ -110,7 +110,7 @@ final class Modes {
 
     private func restoreGTV() {
         guard gtvInUse, !suspended, !Self.isScreenLocked, !InputSources.isGTVSelected else { return }
-        DebugLog.write("khôi phục GTV (\(vietnamese ? "vi" : "en")), đang ở \(InputSources.currentID ?? "-")")
+        Log.write("khôi phục GTV (\(vietnamese ? "vi" : "en")), đang ở \(InputSources.currentID ?? "-")")
         InputSources.selectMode(vietnamese ? InputSources.vietnameseID : InputSources.englishID)
     }
 
@@ -122,7 +122,8 @@ final class Modes {
 
     private func systemInputSourceChanged() {
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? clientBundleID
-        DebugLog.write("bộ gõ đổi -> \(InputSources.currentID ?? "-"), front=\(front), tạm dừng=\(suspended)")
+        Log.write("Bộ gõ đổi -> \(InputSources.currentID ?? "-"), front=\(front), tạm dừng=\(suspended)" +
+                  (IsSecureEventInputEnabled() ? ", Secure Input đang bật (macOS khoá bộ gõ trong ô mật khẩu)" : ""))
         if !suspended && front != "com.apple.loginwindow" && !Self.isScreenLocked {
             pendingLeaveGTV?.cancel()
             pendingLeaveGTV = nil
@@ -133,7 +134,7 @@ final class Modes {
                 let work = DispatchWorkItem { [weak self] in
                     guard let self, !self.suspended, !InputSources.isGTVSelected else { return }
                     self.gtvInUse = false
-                    DebugLog.write("ghi nhận: người dùng đã rời GTV")
+                    Log.write("ghi nhận: người dùng đã rời GTV")
                 }
                 pendingLeaveGTV = work
                 DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: work)
@@ -202,7 +203,7 @@ final class Modes {
     func toggle() {
         if !vietnamese && isExcluded(clientBundleID) { return }
         if Settings.shared.playSwitchSound { NSSound.beep() }
-        DebugLog.write("toggle -> \(vietnamese ? "en" : "vi")")
+        Log.write("toggle -> \(vietnamese ? "en" : "vi")")
         set(!vietnamese)
     }
 
@@ -211,10 +212,10 @@ final class Modes {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [self] in
             let mode = vietnamese ? InputSources.vietnameseID : InputSources.englishID
             guard InputSources.isGTVSelected, InputSources.currentID != mode else {
-                DebugLog.write("kiểm tra sau \(delay)s: khớp (\(InputSources.currentID ?? "-"))")
+                Log.write("kiểm tra sau \(delay)s: khớp (\(InputSources.currentID ?? "-"))")
                 return
             }
-            DebugLog.write("kiểm tra sau \(delay)s: CHƯA khớp (\(InputSources.currentID ?? "-")), chọn lại \(mode)")
+            Log.write("kiểm tra sau \(delay)s: CHƯA khớp (\(InputSources.currentID ?? "-")), chọn lại \(mode)")
             InputSources.selectMode(mode)
             if retries > 0 { verifySystemMode(retries: retries - 1, delay: 0.3) }
         }

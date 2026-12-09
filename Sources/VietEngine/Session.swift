@@ -44,6 +44,13 @@ public final class Session {
     private var zeroes = 0                // số lần liên tiếp con trỏ vẫn ở 0 sau phím ứng dụng tự xử lý
     private var cursorless = false        // ô nhập liệu không báo con trỏ thật: gõ bằng gạch chân
 
+    /// Báo khi nhận ra loại ô nhập liệu (để ghi nhật ký chẩn đoán; không kèm nội dung gõ).
+    public var onDetect: ((String) -> Void)?
+    /// Chẩn đoán (không kèm nội dung gõ): việc bộ gõ làm với phím hiện tại, và các trường hợp bất thường
+    /// (thay chữ thất bại, phải đọc lại màn hình, bỏ từ…).
+    public var onTrace: ((String) -> Void)?
+    public var onAnomaly: ((String) -> Void)?
+
     public init() {}
 
     public func reset() {
@@ -85,7 +92,10 @@ public final class Session {
                     if embeddedTerminalDetection {
                         if sel.location < expected {
                             misses += 1
-                            if misses >= 2 { embedded = true }
+                            if misses >= 2 && !embedded {
+                                embedded = true
+                                onDetect?("terminal nhúng (xterm.js): gõ như terminal")
+                            }
                         } else {
                             misses = 0
                         }
@@ -94,7 +104,10 @@ public final class Session {
                     // nền như Herdr): không thay chữ được, các từ sau gõ bằng gạch chân.
                     if sel.location == 0 {
                         zeroes += 1
-                        if zeroes >= 2 { cursorless = true }
+                        if zeroes >= 2 && !cursorless {
+                            cursorless = true
+                            onDetect?("ô nhập liệu không báo con trỏ: gõ bằng gạch chân")
+                        }
                     } else {
                         zeroes = 0
                     }
@@ -154,15 +167,18 @@ public final class Session {
             } else if embedded && !self.terminal && !marked && !wordReplaced && !forceMarked {
                 // Vừa nhận ra terminal nhúng giữa từ: chưa thay chữ nào, shell có đúng các phím đã gõ.
                 self.terminal = true
-            } else if !marked && !self.terminal && !inSync(client.selectedRange()) {
+            } else if !marked && !self.terminal, case let sel = client.selectedRange(), !inSync(sel) {
+                onAnomaly?("con trỏ (\(describe(sel))) không ở cuối từ đang gõ (cần \(anchor + engine.displayed.utf16.count)): đọc lại từ trên màn hình")
                 resync(client)
             }
             guard let action = engine.process(ch) else {
+                onTrace?("kết thúc từ")
                 breakWord(client)
                 return false
             }
             if marked {
                 client.setMarkedText(engine.displayed)
+                onTrace?("gạch chân: \(engine.displayed.count) ký tự")
                 return true
             }
             if self.terminal { return sendKeystrokes(action, client) }
@@ -201,6 +217,7 @@ public final class Session {
         }
         let sel = client.selectedRange()
         guard let sel, inSync(sel) else {
+            onAnomaly?("xoá lùi khi con trỏ (\(describe(sel))) không khớp từ đang gõ: bỏ từ")
             engine.reset()          // văn bản đã đổi ngoài tầm bộ gõ (vd. Cmd+A): bỏ từ đang gõ
             return false
         }
@@ -236,6 +253,7 @@ public final class Session {
         let insert = String(new.dropFirst(common))
         guard deletes > 0 || !insert.isEmpty else { return true }
         client.insertText(String(repeating: "\u{7f}", count: deletes) + insert)
+        onTrace?("terminal: gửi xoá lùi ×\(deletes) + \(insert.count) ký tự")
         wordReplaced = true
         return true
     }
@@ -248,9 +266,11 @@ public final class Session {
         if replace(old, new, client, typed: ch) { return true }
         // Không khớp với màn hình: đọc lại từ trước con trỏ rồi xử lý phím này tiếp từ đó.
         resync(client)
+        onAnomaly?("đọc lại từ trên màn hình: \(engine.isEmpty ? "không nhận được từ nào" : "được \(engine.displayed.count) ký tự")")
         guard let ch else { engine.reset(); return false }
         if let a = engine.process(ch), case let .replace(o, n) = a {
             if replace(o, n, client, typed: ch) { return true }
+            onAnomaly?("thay lại vẫn thất bại: bỏ từ, phím đi thẳng vào ứng dụng")
             engine.reset()
         }
         return false
@@ -275,12 +295,21 @@ public final class Session {
     private func replace(_ old: String, _ new: String, _ client: TextClient, typed: Character? = nil) -> Bool {
         let oldLen = old.utf16.count
         guard let sel = client.selectedRange(), sel.location >= oldLen,
-              sel.location == anchor + oldLen else { return false }
+              sel.location == anchor + oldLen else {
+            let sel = client.selectedRange()
+            onAnomaly?("thay chữ thất bại: con trỏ ở \(describe(sel)), cần \(anchor + oldLen)")
+            return false
+        }
+        var stale = false
         if oldLen > 0, let current = client.text(location: sel.location - oldLen, length: oldLen), current != old {
             // VS Code (Monaco) không cập nhật nội dung cho bộ gõ sau các lần thay của bộ gõ cho tới khi có
             // phím thường xen vào: vẫn đọc ra chữ trước các lần thay đó (vd. "u" → "ư" → "ừ", gõ tiếp "f" vẫn
             // đọc thấy "u"). Coi như khớp, nếu không thì phím bị nuốt ("ass" → "á", "uwff" → "ù").
-            guard lastWritten == old, writesBefore.contains(current) else { return false }
+            guard lastWritten == old, writesBefore.contains(current) else {
+                onAnomaly?("thay chữ thất bại: chữ trên màn hình khác trạng thái bộ gõ (\(oldLen) ký tự)")
+                return false
+            }
+            stale = true
         }
         // Chỉ thay phần khác nhau để ứng dụng phải làm ít việc nhất.
         var common = 0
@@ -305,10 +334,18 @@ public final class Session {
         } else {
             client.replaceText(location: start, length: length, with: insert)
         }
+        onTrace?("thay: xoá \(deleteLen), chèn \(insert.utf16.count)" + (sel.length > 0 ? ", kèm \(sel.length) ký tự gợi ý" : "") +
+                 (qtApp && insert == typed.map { String($0) } && length > 0 ? " (Qt: qua marked text)" : "") +
+                 (stale ? " (ứng dụng báo chữ cũ)" : ""))
         writesBefore.append(old)
         lastWritten = new
         wordReplaced = true
         return true
+    }
+
+    private func describe(_ sel: (location: Int, length: Int)?) -> String {
+        guard let sel else { return "không rõ" }
+        return sel.length > 0 ? "\(sel.location)+\(sel.length)" : "\(sel.location)"
     }
 
     private func clearWrites() {

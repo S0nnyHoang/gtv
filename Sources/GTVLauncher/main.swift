@@ -17,6 +17,9 @@ let legacy = dir.appendingPathComponent("GTV.app")   // bản cài trước đâ
 
 /// Đồng bộ mục "Mở khi đăng nhập" của GTV.app với cài đặt "Chọn GTV khi đăng nhập" (lưu trong
 /// cài đặt của bộ gõ, mặc định bật). Khi đăng nhập, GTV.app chạy và chọn GTV nếu đang ở bộ gõ khác.
+Log.synchronous = true   // GTV.app thoát bằng exit() ngay sau khi làm xong
+Log.write("Mở GTV.app \(CommandLine.arguments.dropFirst().joined(separator: " ")) — \(Log.systemSummary)")
+
 func syncLoginItem() {
     guard #available(macOS 13.0, *) else { return }
     let want = UserDefaults(suiteName: inputID)?.object(forKey: "selectAtLogin") as? Bool ?? true
@@ -29,6 +32,7 @@ func syncLoginItem() {
         }
     } catch {
         print("Không cập nhật được mục Mở khi đăng nhập: \(error.localizedDescription)")
+        Log.write("Không cập nhật được mục Mở khi đăng nhập: \(error.localizedDescription)")
     }
 }
 
@@ -39,6 +43,7 @@ if CommandLine.arguments.contains("--sync-login-item") {
 }
 
 func fail(_ message: String) -> Never {
+    Log.write("LỖI: \(message)")
     NSApplication.shared.setActivationPolicy(.accessory)
     let alert = NSAlert()
     alert.messageText = "Không khởi động được GTV"
@@ -58,6 +63,7 @@ func sameBuild(_ a: URL, _ b: URL) -> Bool {
 
 func stopRunningInput() {
     let apps = NSRunningApplication.runningApplications(withBundleIdentifier: inputID)
+    if !apps.isEmpty { Log.write("Tắt bộ gõ đang chạy (pid \(apps.map { $0.processIdentifier }))") }
     apps.forEach { $0.forceTerminate() }
     let deadline = Date().addingTimeInterval(3)
     while apps.contains(where: { !$0.isTerminated }) && Date() < deadline {
@@ -109,9 +115,13 @@ do {
         try fm.removeItem(at: legacy)
     }
     if !fm.fileExists(atPath: installed.path) {
+        Log.write("Cài bộ gõ lần đầu vào \(installed.path)")
         try fm.copyItem(at: bundled, to: installed)
         updated = true
     } else if !sameBuild(bundled, installed) {
+        let old = Bundle(url: installed)?.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        let new = Bundle(url: bundled)?.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        Log.write("Cập nhật bộ gõ \(old) -> \(new)")
         stopRunningInput()
         try updateInPlace()
         // Trong lúc chép, macOS có thể đã mở lại bộ gõ (có phím gõ vào ứng dụng nào đó) từ file cũ: tiến
@@ -128,6 +138,7 @@ do {
 var sources = inputSources()
 if updated || sources.isEmpty {
     let status = TISRegisterInputSource(installed as CFURL)
+    Log.write("Đăng ký bộ gõ: mã \(status)")
     guard status == noErr else { fail("Đăng ký bộ gõ thất bại (mã lỗi \(status)).") }
     for _ in 0..<40 {
         sources = inputSources()
@@ -156,6 +167,7 @@ if requestedEnable && !vietnameseEnabled() {
     while !vietnameseEnabled() && Date() < deadline {
         RunLoop.current.run(until: Date().addingTimeInterval(0.25))
     }
+    Log.write("Bật bộ gõ: \(vietnameseEnabled() ? "đã bật" : "chưa bật được, hiện hướng dẫn thêm bằng tay")")
     if !vietnameseEnabled() { showManualSetup() }
 }
 
@@ -212,9 +224,12 @@ NSWorkspace.shared.openApplication(at: installed, configuration: config) { _, er
 /// Sau khi bộ gõ cũ bị tắt để cập nhật, macOS có thể tự chuyển sang ABC chậm hơn lệnh chọn ở trên.
 func ensureSelected(attempts: Int) {
     let ok = isGTVSelected()
-    if ok && attempts < 8 { exit(0) }   // đã đứng yên ở GTV một lúc
+    if ok && attempts < 8 { Log.write("Xong: GTV đang được chọn"); exit(0) }   // đã đứng yên ở GTV một lúc
     if !ok { selectVietnamese() }
-    if attempts == 0 { exit(0) }
+    if attempts == 0 {
+        Log.write("Xong: \(isGTVSelected() ? "GTV đang được chọn" : "chưa chọn được GTV")")
+        exit(0)
+    }
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { ensureSelected(attempts: attempts - 1) }
 }
 
