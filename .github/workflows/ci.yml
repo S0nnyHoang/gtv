@@ -18,6 +18,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Check version was bumped
+        # PRs into main must bump MARKETING_VERSION and add a CHANGELOG.md section (see scripts/check_version.sh).
+        if: github.base_ref == 'main'
+        run: scripts/check_version.sh
+
       - name: Select latest Xcode
         run: |
           latest="$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1)"
@@ -28,15 +33,6 @@ jobs:
         run: |
           brew install xcodegen
           xcodegen
-
-      - name: Check CHANGELOG.md
-        run: |
-          version="$(sed -nE 's/^ *MARKETING_VERSION: *"?([^"]+)"?.*/\1/p' project.yml | head -1)"
-          if scripts/release_notes.sh "$version" > /dev/null; then
-            echo "CHANGELOG.md has a section for $version."
-          else
-            echo "::warning file=CHANGELOG.md::No '## $version' section in CHANGELOG.md. The Release workflow will stop on main without release notes."
-          fi
 
       - name: Test
         run: |

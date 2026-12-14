@@ -5,6 +5,9 @@
 #
 # Release notes come from the `## <version>` section of CHANGELOG.md (version = MARKETING_VERSION in
 # project.yml). On main, a missing section stops the run instead of publishing an empty release.
+#
+# Every push/merge to main must bump MARKETING_VERSION (scripts/check_version.sh): re-publishing an
+# existing version would replace its DMG while Sparkle never offers it to people who already have it.
 
 name: Release
 
@@ -32,6 +35,12 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+
+      - name: Check version was bumped
+        if: github.ref_name == 'main' && (github.event_name == 'push' || inputs.publish)
+        env:
+          ALLOW_SHA: ${{ github.sha }}
+        run: scripts/check_version.sh
 
       - name: Select latest Xcode
         run: |

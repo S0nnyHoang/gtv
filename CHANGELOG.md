@@ -4,13 +4,22 @@ Mỗi phiên bản là một mục `## <phiên bản> — <ngày>`. Nội dung c
 note trên trang GitHub Releases (workflow `Release`). Phiên bản phải khớp `MARKETING_VERSION` trong
 `project.yml`.
 
-## 1.11.4 — 2026-12-03
+## 1.11.5 — 2026-12-14
 
 ### Thay đổi
 - Nhật ký chẩn đoán (`~/Library/Logs/GTV/gtv.log`) để gửi kèm khi báo lỗi: menu GTV → "Mở nhật ký chẩn
   đoán…". Không ghi nội dung gõ, chỉ ghi sự kiện (phiên bản, cài đặt, đổi bộ gõ, cách gõ cho từng ứng
   dụng, Secure Input, cập nhật, lỗi). Ghi kèm các trường hợp bất thường khi gõ, và 300 phím gần nhất
   (chỉ loại phím và việc bộ gõ đã làm) lúc mở nhật ký, cùng báo cáo crash gần đây của GTV.
+
+### Sửa lỗi
+- Bản 1.11.4 cài trước ngày 09/12 không có nhật ký chẩn đoán dù release note có ghi: tính năng này được
+  thêm vào bản 1.11.4 sau khi đã phát hành nên tự động cập nhật không đưa tới máy đã cài. Từ giờ mỗi
+  lần phát hành đều tăng phiên bản.
+
+## 1.11.4 — 2026-12-03
+
+### Thay đổi
 - Hỗ trợ terminal Herdr (gõ không gạch chân như các terminal khác). Herdr được tự thêm vào danh sách
   "Chế độ terminal" một lần, kể cả khi đã từng chỉnh danh sách này.
 - Ứng dụng không báo vị trí con trỏ cho bộ gõ (vd. terminal mới chưa có trong danh sách) trước đây không gõ
