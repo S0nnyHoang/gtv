@@ -4,6 +4,7 @@
 # Phát hành cho người khác (khuyến nghị, để Gatekeeper không chặn):
 #   xcrun notarytool store-credentials gtv-notary --apple-id ... --team-id ... --password ...   # làm 1 lần
 #   DEVELOPER_ID="Developer ID Application: Ten Ban (TEAMID1234)" NOTARY_PROFILE=gtv-notary ./dmg.sh
+# Trên CI dùng API key thay cho profile: NOTARY_KEY=<file .p8> NOTARY_KEY_ID=... NOTARY_ISSUER=...
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -39,9 +40,24 @@ rm -rf "$STAGE"
 if [ -n "${DEVELOPER_ID:-}" ]; then
     codesign --force --sign "$DEVELOPER_ID" --timestamp "$DMG"
 fi
+# Notarize: profile trong Keychain (máy cá nhân) hoặc App Store Connect API key (CI).
+NOTARY_ARGS=()
 if [ -n "${NOTARY_PROFILE:-}" ]; then
-    xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" --wait
+    NOTARY_ARGS=(--keychain-profile "$NOTARY_PROFILE")
+elif [ -n "${NOTARY_KEY:-}" ]; then
+    NOTARY_ARGS=(--key "$NOTARY_KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER")
+fi
+if [ ${#NOTARY_ARGS[@]} -gt 0 ]; then
+    xcrun notarytool submit "$DMG" "${NOTARY_ARGS[@]}" --wait --output-format json > build/notary.json || true
+    cat build/notary.json
+    id="$(plutil -extract id raw build/notary.json 2>/dev/null || true)"
+    if [ "$(plutil -extract status raw build/notary.json 2>/dev/null)" != "Accepted" ]; then
+        [ -n "$id" ] && xcrun notarytool log "$id" "${NOTARY_ARGS[@]}" || true
+        echo "Notarize thất bại" >&2
+        exit 1
+    fi
     xcrun stapler staple "$DMG"
+    xcrun stapler validate "$DMG"
 fi
 
 echo "Đã tạo: $DMG ($(du -h "$DMG" | cut -f1))"
